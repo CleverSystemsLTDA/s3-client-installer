@@ -7,3 +7,4 @@ dist/
 
 electron-builder.yml
 dev-app-update.yml
+instalador-rust/

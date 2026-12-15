@@ -1,0 +1,132 @@
+# Ponte Electron -> Rust (s3-client-rs, docs/desenho-atualizador.md §11.5 e §11.12).
+#
+# O instalador Rust vai dentro deste NSIS. No começo (customInit) o NSIS o roda, só em
+# Windows 10+ x64, e decide pelo código de saída:
+#
+#   0          Rust instalado: abre C:\s3client\s3client.exe como o usuário e sai (Quit),
+#              sem instalar o Electron. Se o exe não está lá, trata como falha.
+#   10, 11     não é para este Windows / não tentar mais: segue, é uma atualização Electron normal.
+#   ExecWait falhou (não abriu, por exemplo Windows de 32 bits): segue, como acima.
+#   outro (20, 21, 64, queda...): segue instalando o Electron e, no customInstall,
+#              depois de extrair o Electron, chama `--concluir-volta` (o Rust decide pelo ponte.json).
+#
+# `--sem-ponte` na linha de comando desliga tudo (é como a tarefa da ponte reinstala só o Electron).
+#
+# A ponte só vale nas builds de canal beta e latest (o canal é o sufixo da versão, "2.6.4-beta").
+# Nos outros canais (alpha, test) este arquivo não gera nada e o build não pede o instalador Rust.
+# Nas builds beta e latest o build FALHA se o instalador Rust não estiver no disco ou se o
+# SHA-256 não bater (scripts/instalador-rust.js). Nada é baixado.
+#
+# A janela "Atualizando o S3Client. Não desligue o computador." é do próprio instalador Rust
+# (uma janela Win32 sem botão); o NSIS não mostra nada nesta etapa.
+#
+# Ajustes (defines, para teste): PONTE_RAIZ, PONTE_GUARDA.
+
+!include LogicLib.nsh
+!include x64.nsh
+
+!define /ifndef PONTE_RAIZ "C:\s3client"
+!define /ifndef PONTE_GUARDA "C:\ProgramData\s3client-ponte"
+!define PONTE_EXE_NOME "s3client-instalador.exe"
+
+!ifndef BUILD_UNINSTALLER
+  # canal = o que vem depois do "-" na versão ("2.6.4-beta" -> "beta")
+  !searchparse /noerrors "${VERSION}" "-" PONTE_CANAL_
+  !ifdef PONTE_CANAL_
+    !if "${PONTE_CANAL_}" == "beta"
+      !define PONTE_ATIVA
+    !endif
+    !if "${PONTE_CANAL_}" == "latest"
+      !define PONTE_ATIVA
+    !endif
+  !endif
+!endif
+
+!ifdef PONTE_ATIVA
+  # Confere o arquivo e o hash e grava o caminho num .nsh. Falha o build com mensagem clara.
+  !system 'node "${PROJECT_DIR}\scripts\instalador-rust.js" "${PROJECT_DIR}\build\ponte-rust.nsh"' = 0
+  !include "${PROJECT_DIR}\build\ponte-rust.nsh"
+
+  Var /GLOBAL ponteCodigo
+  Var /GLOBAL ponteVolta
+  Var /GLOBAL ponteTmp
+
+  !macro ponteInicio
+    StrCpy $ponteVolta ""
+    ${StdUtils.TestParameter} $ponteTmp "sem-ponte"
+    ${If} $ponteTmp != "true"
+      # Só um filtro, para não rodar nada à toa num Windows 7/8 ou de 32 bits.
+      # Quem decide é o instalador Rust (código 10). Windows 10 começa na build 10240;
+      # lê do registro porque o NSIS 3.0.4 não tem AtLeastWin10 e a versão pela API pode mentir.
+      ${If} ${RunningX64}
+        SetRegView 64
+        ReadRegStr $ponteTmp HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+        ${If} $ponteTmp >= 10240
+          InitPluginsDir
+          ClearErrors
+          File /nonfatal "/oname=$PLUGINSDIR\${PONTE_EXE_NOME}" "${PONTE_RUST_EXE}"
+          ${If} ${Errors}
+          ${OrIfNot} ${FileExists} "$PLUGINSDIR\${PONTE_EXE_NOME}"
+            # não deu para extrair (disco cheio, antivírus): nada foi tentado, segue o Electron
+            DetailPrint "ponte: instalador Rust não extraído"
+          ${Else}
+            System::Call 'kernel32::GetCurrentProcessId() i .s'
+            Pop $ponteTmp
+            ClearErrors
+            # o .onInit deixou C:\s3client como pasta atual; o Rust apaga e renomeia dentro dela
+            SetOutPath $PLUGINSDIR
+            ExecWait `"$PLUGINSDIR\${PONTE_EXE_NOME}" --ponte --canal ${PONTE_CANAL_} --guarda "${PONTE_GUARDA}" --instalador-electron "$EXEPATH" --pid-nsis $ponteTmp` $ponteCodigo
+            ${If} ${Errors}
+              # nem abriu (ex.: Windows de 32 bits não roda exe x64): segue, nada a concluir
+              DetailPrint "ponte: instalador Rust não abriu"
+            ${ElseIf} $ponteCodigo == "0"
+              ${If} ${FileExists} "${PONTE_RAIZ}\s3client.exe"
+                # abre como o usuário (sem admin), como o StartApp do electron-builder, e sai
+                ${StdUtils.ExecShellAsUser} $ponteTmp "${PONTE_RAIZ}\s3client.exe" "open" ""
+                SetErrorLevel 0
+                Quit
+              ${Else}
+                # o Rust disse "instalado", mas o lançador não está lá: não deixa o terminal sem app
+                StrCpy $ponteVolta "1"
+              ${EndIf}
+            ${ElseIf} $ponteCodigo == "10"
+            ${OrIf} $ponteCodigo == "11"
+              # não é para este Windows / não tentar mais: atualização Electron normal
+            ${Else}
+              # 20, 21, 64 ou outro: segue o Electron e o customInstall chama --concluir-volta
+              StrCpy $ponteVolta "1"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  !macroend
+
+  !macro ponteConcluir
+    ${If} $ponteVolta == "1"
+      # Depois de extrair o Electron: o Rust devolve config\ e logs\ e fecha a ponte.
+      ClearErrors
+      SetOutPath $PLUGINSDIR
+      ExecWait `"$PLUGINSDIR\${PONTE_EXE_NOME}" --concluir-volta --guarda "${PONTE_GUARDA}"` $ponteCodigo
+      ${If} ${Errors}
+        DetailPrint "ponte: --concluir-volta nao abriu; a tarefa da ponte refaz no boot"
+      ${ElseIf} $ponteCodigo != "0"
+        DetailPrint "ponte: --concluir-volta saiu com $ponteCodigo; a tarefa da ponte refaz no boot"
+      ${EndIf}
+      SetOutPath $INSTDIR
+    ${EndIf}
+  !macroend
+!endif
+
+# Os nomes customInit e customInstall são os que o electron-builder procura.
+!macro customInit
+  !ifdef PONTE_ATIVA
+    !insertmacro ponteInicio
+  !endif
+!macroend
+
+!macro customInstall
+  !ifdef PONTE_ATIVA
+    !insertmacro ponteConcluir
+  !endif
+!macroend
