@@ -29,6 +29,20 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 $raiz = Join-Path $tmp 'raiz'
 $log = Join-Path $tmp 'log.txt'
 $falhas = 0
+$total = 0
+
+# canais com ponte: a versao da release e o --canal que o instalador Rust tem de receber
+$comPonte = @(
+    @{ Nome = 'alpha'; Versao = '2.6.4-alpha'; Rust = 'beta' },
+    @{ Nome = 'v3alpha'; Versao = '3.0.1-v3alpha'; Rust = 'beta' },
+    @{ Nome = 'v3beta'; Versao = '3.0.1-v3beta'; Rust = 'beta' },
+    @{ Nome = 'beta'; Versao = '2.6.4-beta'; Rust = 'beta' },
+    @{ Nome = 'latest'; Versao = '2.6.4-latest'; Rust = 'latest' }
+)
+$semPonte = @(
+    @{ Nome = 'test'; Versao = '2.6.4-test' },
+    @{ Nome = 'semcanal'; Versao = '2.6.4' }
+)
 
 function Compilar([string] $nsi, [string] $saida, [string[]] $defs) {
     $argv = @('/V2', "/XOutFile `"$saida`"") + $defs + @($nsi)
@@ -39,6 +53,7 @@ function Compilar([string] $nsi, [string] $saida, [string[]] $defs) {
     return @{ Codigo = $cod; Saida = $out }
 }
 function Confere([string] $nome, [bool] $ok, [string] $detalhe) {
+    $script:total++
     if ($ok) { Write-Host ("  OK    " + $nome) }
     else { Write-Host ("  FALHA " + $nome + "  -> " + $detalhe) -ForegroundColor Red; $script:falhas++ }
 }
@@ -105,24 +120,22 @@ function Defs([string] $versao) {
 $nsi = Join-Path $PSScriptRoot 'ponte-teste.nsi'
 
 $env:S3CLIENT_INSTALADOR_RUST_DIR = Join-Path $tmp 'nao-existe'
-$r = Compilar $nsi (Join-Path $tmp 'sem-rust.exe') (Defs '2.6.4-beta')
-Confere 'beta sem o instalador Rust: o build FALHA' ($r.Codigo -ne 0 -and $r.Saida -match 'PONTE_ERRO') $r.Saida
-$r = Compilar $nsi (Join-Path $tmp 'sem-rust.exe') (Defs '2.6.4-latest')
-Confere 'latest sem o instalador Rust: o build FALHA' ($r.Codigo -ne 0 -and $r.Saida -match 'PONTE_ERRO') $r.Saida
-foreach ($c in 'alpha', 'test') {
-    $r = Compilar $nsi (Join-Path $tmp "$c.exe") (Defs "2.6.4-$c")
-    Confere "$c sem o instalador Rust: o build passa (ponte desligada)" ($r.Codigo -eq 0) $r.Saida
+foreach ($c in $comPonte) {
+    $r = Compilar $nsi (Join-Path $tmp 'sem-rust.exe') (Defs $c.Versao)
+    Confere "$($c.Versao) sem o instalador Rust: o build FALHA" ($r.Codigo -ne 0 -and $r.Saida -match 'PONTE_ERRO') $r.Saida
 }
-$r = Compilar $nsi (Join-Path $tmp 'semcanal.exe') (Defs '2.6.4')
-Confere 'versao sem canal: o build passa (ponte desligada)' ($r.Codigo -eq 0) $r.Saida
+foreach ($c in $semPonte) {
+    $r = Compilar $nsi (Join-Path $tmp "$($c.Nome).exe") (Defs $c.Versao)
+    Confere "$($c.Versao) sem o instalador Rust: o build passa (ponte desligada)" ($r.Codigo -eq 0) $r.Saida
+}
 Limpar-Env
 
-# instalador de teste com o instalador Rust falso dentro (canal beta)
+# instaladores de teste com o instalador Rust falso dentro, um por canal com ponte
 $env:S3CLIENT_INSTALADOR_RUST = Novo-Instalador-Falso (Join-Path $tmp 'ok') 's3client-instalador-9.9.9-beta.exe'
-$r = Compilar $nsi (Join-Path $tmp 'beta.exe') (Defs '2.6.4-beta')
-Confere 'beta com o instalador Rust: o build passa' ($r.Codigo -eq 0) $r.Saida
-$r = Compilar $nsi (Join-Path $tmp 'latest.exe') (Defs '2.6.4-latest')
-Confere 'latest com o instalador Rust: o build passa' ($r.Codigo -eq 0) $r.Saida
+foreach ($c in $comPonte) {
+    $r = Compilar $nsi (Join-Path $tmp "$($c.Nome).exe") (Defs $c.Versao)
+    Confere "$($c.Versao) com o instalador Rust: o build passa" ($r.Codigo -eq 0) $r.Saida
+}
 
 # um "instalador Rust" que o Windows nao consegue abrir (cabecalho certo, corpo cortado)
 $bytes = [IO.File]::ReadAllBytes((Join-Path $tmp 'falso.exe'))
@@ -181,9 +194,15 @@ $null = Caso '--sem-ponte: nada da ponte roda, so o Electron' $beta '0' $true @(
 $null = Caso '/S --updated --force-run (a linha do electron-updater) com codigo 0: abre o lancador e sai' $beta '0' $true @('/S', '--updated', '--force-run') (Esp $true $false $false $true $false)
 $null = Caso 'o Windows nao consegue abrir o instalador Rust: Electron normal, sem concluir' (Join-Path $tmp 'cortado.exe') '0' $true @() (Esp $false $true $false $false $true)
 $null = Caso 'latest: mesmo comportamento (codigo 21)' (Join-Path $tmp 'latest.exe') '21' $true @() (Esp $true $true $true $false $true)
-$l = Caso 'canal alpha: a ponte nao existe, so o Electron' (Join-Path $tmp 'alpha.exe') '0' $true @() (Esp $false $true $false $false $true)
-$null = Caso 'canal test: a ponte nao existe, so o Electron' (Join-Path $tmp 'test.exe') '0' $true @() (Esp $false $true $false $false $true)
+foreach ($c in $comPonte) {
+    $l = Caso "$($c.Versao): a ponte roda" (Join-Path $tmp "$($c.Nome).exe") '0' $true @() (Esp $true $false $false $true $false)
+    $linha = $l | Where-Object { $_ -match '--ponte' } | Select-Object -First 1
+    Confere "$($c.Versao): o Rust recebe --canal $($c.Rust)" ($linha -match "--ponte --canal $($c.Rust) --guarda") $linha
+}
+foreach ($c in $semPonte) {
+    $null = Caso "$($c.Versao): a ponte nao existe, so o Electron" (Join-Path $tmp "$($c.Nome).exe") '0' $true @() (Esp $false $true $false $false $true)
+}
 
 Write-Host ""
-if ($falhas -eq 0) { Write-Host "TUDO CERTO" -ForegroundColor Green; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
-else { Write-Host "$falhas FALHA(S). Pasta de teste mantida: $tmp" -ForegroundColor Red; exit 1 }
+if ($falhas -eq 0) { Write-Host "TUDO CERTO ($total de $total)" -ForegroundColor Green; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
+else { Write-Host "$falhas FALHA(S) de $total. Pasta de teste mantida: $tmp" -ForegroundColor Red; exit 1 }

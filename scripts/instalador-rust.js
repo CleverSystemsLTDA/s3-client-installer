@@ -5,7 +5,8 @@
  *
  *   node scripts/instalador-rust.js <saida.nsh>
  *
- * É chamado pelo makensis (`!system`) quando o canal do build é beta ou latest.
+ * É chamado pelo makensis (`!system`) quando o canal do build é alpha, v3alpha,
+ * v3beta, beta ou latest.
  * Sai com 0 se o arquivo está lá e o SHA-256 bate; senão, com 1 e uma mensagem
  * que começa com [PONTE_ERRO]. NUNCA baixa nada: o arquivo tem de estar no disco.
  *
@@ -60,7 +61,7 @@ function achar() {
   } catch {
     falhar(
       `a release ponte leva o instalador Rust dentro, e a pasta ${pasta} não existe.\n` +
-        '  Ponha lá o s3client-instalador-<versão>-<canal>.exe e o .exe.sha256 do CI do s3-client-rs,\n' +
+        '  Ponha lá o s3client-instalador-<versão>-<beta|latest>.exe e o .exe.sha256 do CI do s3-client-rs,\n' +
         '  ou aponte S3CLIENT_INSTALADOR_RUST para o .exe (S3CLIENT_INSTALADOR_RUST_DIR para outra pasta).\n' +
         '  O build não baixa nada da internet.',
     );
