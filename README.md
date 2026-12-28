@@ -79,7 +79,7 @@ Entre na [Release](https://github.com/CleverSystemsLTDA/s3-client-installer/rele
 
 ## Release ponte (Electron -> Rust)
 
-A versão **2.6.4**, nos canais `beta` e `latest`, leva o instalador Rust (`s3client-instalador`) dentro do NSIS e o roda no começo da instalação (`customInit`), só em Windows 10+ x64. Se o Rust instala, o NSIS abre o `C:\s3client\s3client.exe` e sai sem instalar o Electron; se não, segue a instalação Electron normal. O desenho está em `docs/desenho-atualizador.md` §11.5 e §11.12 do repo `s3-client-rs`. O código está em [`ponte.nsh`](ponte.nsh) (incluído pelo `installer.nsh`).
+A release ponte (**2.6.4**, ou uma 3.x), nos canais `alpha`, `v3alpha`, `v3beta`, `beta` e `latest`, leva o instalador Rust (`s3client-instalador`) dentro do NSIS e o roda no começo da instalação (`customInit`), só em Windows 10+ x64. Se o Rust instala, o NSIS abre o `C:\s3client\s3client.exe` e sai sem instalar o Electron; se não, segue a instalação Electron normal. O desenho está em `docs/desenho-atualizador.md` §11.5 e §11.12 do repo `s3-client-rs`. O código está em [`ponte.nsh`](ponte.nsh) (incluído pelo `installer.nsh`).
 
 | Código de saída do instalador Rust | O NSIS faz |
 |---|---|
@@ -92,14 +92,20 @@ A versão **2.6.4**, nos canais `beta` e `latest`, leva o instalador Rust (`s3cl
 
 ### Montar a ponte (build)
 
-O canal vem do sufixo da versão do `package.json` (o `scripts/release.ps1` do `s3-client` grava `2.6.4-beta` ou `2.6.4-latest`). Nos canais `alpha` e `test` a ponte fica desligada e o build não pede o instalador Rust.
+O canal vem do sufixo da versão do `package.json` (o `scripts/release.ps1` do `s3-client` grava, por exemplo, `2.6.4-alpha`, `2.6.4-beta` ou `2.6.4-latest`; ele ainda não aceita `v3alpha` nem `v3beta`). O instalador Rust só tem os canais `beta` e `latest`:
 
-Nos canais `beta` e `latest` o build **precisa** do instalador Rust no disco e **falha** com `[PONTE_ERRO]` se ele não estiver lá ou se o SHA-256 não bater. **O build nunca baixa nada.** Pegue o artefato do CI do `s3-client-rs` (`s3client-instalador-<versão>-<canal>.exe` e o `.exe.sha256` ao lado, no formato `<hash>  <nome>`) e:
+| Canal da versão | `--canal` passado ao Rust | Artefato do CI do `s3-client-rs` |
+|---|---|---|
+| `alpha`, `v3alpha`, `v3beta`, `beta` | `beta` | o `-beta` |
+| `latest` | `latest` | o `-latest` |
+| `test` ou sem sufixo | ponte desligada | nenhum |
+
+Nos canais com ponte o build **precisa** do instalador Rust no disco e **falha** com `[PONTE_ERRO]` se ele não estiver lá ou se o SHA-256 não bater. **O build nunca baixa nada.** Pegue o artefato do CI do `s3-client-rs` (`s3client-instalador-<versão>-<beta|latest>.exe` e o `.exe.sha256` ao lado, no formato `<hash>  <nome>`) e:
 
 - ponha os dois, e só eles, na pasta `instalador-rust\` (ignorada pelo git), ou
 - aponte `S3CLIENT_INSTALADOR_RUST` para o `.exe` (e, se o hash estiver em outro lugar, `S3CLIENT_INSTALADOR_RUST_SHA256` para o `.sha256`), ou `S3CLIENT_INSTALADOR_RUST_DIR` para outra pasta.
 
-A conferência está em [`scripts/instalador-rust.js`](scripts/instalador-rust.js). O instalador Rust vai dentro do NSIS (e não em `extraFiles`), então o instalador da 2.6.4 fica maior pelo tamanho dele.
+A conferência está em [`scripts/instalador-rust.js`](scripts/instalador-rust.js). O instalador Rust vai dentro do NSIS (e não em `extraFiles`), então o instalador da ponte fica maior pelo tamanho dele.
 
 ### Testar sem instalar nada
 

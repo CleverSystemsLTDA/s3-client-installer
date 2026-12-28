@@ -12,9 +12,14 @@
 #
 # `--sem-ponte` na linha de comando desliga tudo (é como a tarefa da ponte reinstala só o Electron).
 #
-# A ponte só vale nas builds de canal beta e latest (o canal é o sufixo da versão, "2.6.4-beta").
-# Nos outros canais (alpha, test) este arquivo não gera nada e o build não pede o instalador Rust.
-# Nas builds beta e latest o build FALHA se o instalador Rust não estiver no disco ou se o
+# A ponte vale nas builds de canal alpha, v3alpha, v3beta, beta e latest (o canal é o sufixo da
+# versão, "2.6.4-beta"). O instalador Rust só tem os canais beta e latest, então o --canal dele é:
+#
+#   alpha, v3alpha, v3beta, beta  ->  --canal beta
+#   latest                        ->  --canal latest
+#
+# No canal test e na versão sem sufixo este arquivo não gera nada e o build não pede o instalador
+# Rust. Nos canais com ponte o build FALHA se o instalador Rust não estiver no disco ou se o
 # SHA-256 não bater (scripts/instalador-rust.js). Nada é baixado.
 #
 # A janela "Atualizando o S3Client. Não desligue o computador." é do próprio instalador Rust
@@ -31,14 +36,27 @@
 
 !ifndef BUILD_UNINSTALLER
   # canal = o que vem depois do "-" na versão ("2.6.4-beta" -> "beta")
+  # PONTE_CANAL_RUST = o que vai no --canal do instalador Rust; só existe nos canais com ponte
   !searchparse /noerrors "${VERSION}" "-" PONTE_CANAL_
   !ifdef PONTE_CANAL_
+    !if "${PONTE_CANAL_}" == "alpha"
+      !define PONTE_CANAL_RUST "beta"
+    !endif
+    !if "${PONTE_CANAL_}" == "v3alpha"
+      !define PONTE_CANAL_RUST "beta"
+    !endif
+    !if "${PONTE_CANAL_}" == "v3beta"
+      !define PONTE_CANAL_RUST "beta"
+    !endif
     !if "${PONTE_CANAL_}" == "beta"
-      !define PONTE_ATIVA
+      !define PONTE_CANAL_RUST "beta"
     !endif
     !if "${PONTE_CANAL_}" == "latest"
-      !define PONTE_ATIVA
+      !define PONTE_CANAL_RUST "latest"
     !endif
+  !endif
+  !ifdef PONTE_CANAL_RUST
+    !define PONTE_ATIVA
   !endif
 !endif
 
@@ -75,7 +93,7 @@
             ClearErrors
             # o .onInit deixou C:\s3client como pasta atual; o Rust apaga e renomeia dentro dela
             SetOutPath $PLUGINSDIR
-            ExecWait `"$PLUGINSDIR\${PONTE_EXE_NOME}" --ponte --canal ${PONTE_CANAL_} --guarda "${PONTE_GUARDA}" --instalador-electron "$EXEPATH" --pid-nsis $ponteTmp` $ponteCodigo
+            ExecWait `"$PLUGINSDIR\${PONTE_EXE_NOME}" --ponte --canal ${PONTE_CANAL_RUST} --guarda "${PONTE_GUARDA}" --instalador-electron "$EXEPATH" --pid-nsis $ponteTmp` $ponteCodigo
             ${If} ${Errors}
               # nem abriu (ex.: Windows de 32 bits não roda exe x64): segue, nada a concluir
               DetailPrint "ponte: instalador Rust não abriu"
