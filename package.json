@@ -1,6 +1,6 @@
 {
 	"name": "s3-client-installer",
-	"version": "2.6.4-beta",
+	"version": "3.0.0-v3beta",
 	"description": "SistemaDeAtualizacao",
 	"main": "src/main.js",
 	"scripts": {

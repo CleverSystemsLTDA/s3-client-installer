@@ -307,8 +307,11 @@ app.whenReady().then(async () => {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = true;
-  autoUpdater.allowDowngrade = true;
-  autoUpdater.channel = 'beta';
+  // Canal proprio da 3.x: a 2.x (alpha, beta, latest) nao enxerga esta release.
+  // Sem "-" no nome: o update-available le o canal com split('-')[1].
+  autoUpdater.channel = 'v3beta';
+  // Depois do channel: o setter do channel liga allowDowngrade = true sozinho.
+  autoUpdater.allowDowngrade = false;
 
   log.info(`Version App: ${app.getVersion()}`);
   log.info(`Channel: ${autoUpdater.channel}`);
